@@ -3,7 +3,7 @@
 
 !define APP_NAME      "雷柏键鼠电量"
 !define APP_EXE       "rapoo-battery.exe"
-!define APP_VERSION   "1.0.1"
+!define APP_VERSION   "1.0.2"
 !define APP_PUBLISHER "RapooBattery"
 !define HOST_CLASS    "RapooBatteryHostV1"
 !define UNINST_KEY    "Software\Microsoft\Windows\CurrentVersion\Uninstall\RapooBattery"
