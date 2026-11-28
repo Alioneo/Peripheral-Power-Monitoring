@@ -270,6 +270,7 @@ fn main() {
     let mut log = false;
     let mut preview_dir: Option<String> = None;
     let mut icon_from_image: Option<String> = None;
+    let mut dump_entry: Option<String> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -299,6 +300,24 @@ fn main() {
                     None => {
                         eprintln!("--icon-from-image 需要一个图片路径");
                         std::process::exit(2);
+                    }
+                }
+            }
+            "--dump-entry" => {
+                i += 1;
+                match args.get(i) {
+                    Some(path) => dump_entry = Some(path.clone()),
+                    None => {
+                        eprintln!("--dump-entry 需要一个输出 PNG 路径");
+                        std::process::exit(2);
+                    }
+                }
+                // 可选的 kb / ms 数值参数，便于批量验证不同位数。
+                for _ in 0..2 {
+                    if let Some(v) = args.get(i + 1) {
+                        if v.parse::<u8>().is_ok() {
+                            i += 1;
+                        }
                     }
                 }
             }
@@ -340,6 +359,56 @@ fn main() {
             }
             Err(e) => {
                 eprintln!("导出托盘图标预览失败：{e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+
+    // 诊断：把入口渲染成 PNG，用于排查数字绘制问题。用法：--dump-entry <png> [kb] [ms]
+    if let Some(path) = dump_entry {
+        let kb: u8 = args.get(args.iter().position(|a| a == "--dump-entry").unwrap_or(0) + 2)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(88);
+        let ms: u8 = args.get(args.iter().position(|a| a == "--dump-entry").unwrap_or(0) + 3)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(100);
+        let mut token: usize = 0;
+        let input = sys::GdiplusStartupInput {
+            gdiplus_version: 1,
+            debug_event_callback: std::ptr::null_mut(),
+            suppress_background_thread: 0,
+            suppress_external_codecs: 0,
+        };
+        if unsafe { sys::GdiplusStartup(&mut token, &input, std::ptr::null_mut()) } != 0 {
+            eprintln!("GdiplusStartup 失败");
+            std::process::exit(1);
+        }
+        let m = paint::metrics(1.0, 141, 48);
+        let snap = paint::Snap {
+            keyboard: paint::Cell {
+                battery: Some(kb),
+                charge: Charge::Off,
+                status: paint::CellStatus::Live,
+                wired: false,
+            },
+            mouse: paint::Cell {
+                battery: Some(ms),
+                charge: Charge::Off,
+                status: paint::CellStatus::Live,
+                wired: false,
+            },
+        };
+        let anim = paint::EntryAnim {
+            pulse: 0.0,
+            pulse_on: false,
+        };
+        let res = paint::dump_entry_png(&m, &snap, 20, &paint::PAL_DARK, &anim, std::path::Path::new(&path));
+        unsafe { sys::GdiplusShutdown(token) };
+        match res {
+            Ok(()) => println!("已导出入口渲染：{path}  ({}x{})", m.width, m.height),
+            Err(e) => {
+                eprintln!("导出失败：{e}");
                 std::process::exit(1);
             }
         }

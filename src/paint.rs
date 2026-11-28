@@ -1216,13 +1216,13 @@ fn draw_num(
 ) {
     let text = cell_text(cell.status, cell.battery);
     let color = num_color(cell, base, threshold, pal);
-    // 三位数（100%）比 24u 的数字槽宽：GDI+ 会按矩形宽截断第三个字，
-    // 所以把绘制矩形左右对称放宽（居中不变，视觉位置不动），再配小一号的字。
-    let (font, x, w) = if text.chars().count() >= 3 {
-        (font_tight, x - w * 0.25, w * 1.5)
-    } else {
-        (font, x, w)
-    };
+    // 数字槽 24u 偏窄：GDI+ 会按矩形宽裁掉超出的字。三位数（100%）原先已
+    // 对称放宽矩形 + 缩字号；两位数（如 88）也会被裁掉第二个字，因此同样放宽。
+    // 居中位置不变，实际字形也不会越界（右侧链路图标在更靠右的位置）。
+    let tight = text.chars().count() >= 3;
+    let font = if tight { font_tight } else { font };
+    let x = x - w * 0.25;
+    let w = w * 1.5;
     p.text(
         &text,
         font,
@@ -1397,6 +1397,39 @@ pub fn paint_entry(
         render(&p, m, snap, threshold, pal, anim);
     }
     canvas.present(hwnd)
+}
+
+/// 诊断：把入口渲染到 PNG（不经过窗口），用于排查绘制问题。
+/// GDI+ 输出为直通 alpha，这里不做预乘，直接存 PNG。
+#[allow(dead_code)]
+pub fn dump_entry_png(
+    m: &Metrics,
+    snap: &Snap,
+    threshold: u8,
+    pal: &Pal,
+    anim: &EntryAnim,
+    path: &std::path::Path,
+) -> Result<(), String> {
+    let mut surface = Surface::new();
+    if !surface.ensure(m.width, m.height) {
+        return Err("surface.ensure 失败".into());
+    }
+    let hi = surface.hi.as_mut().unwrap();
+    let canvas = surface.canvas.as_mut().unwrap();
+    hi.clear();
+    {
+        let p = Painter::new(hi).ok_or("hi painter 失败")?;
+        unsafe { sys::GdipScaleWorldTransform(p.g, SS as f32, SS as f32, 0) };
+        render_bg(&p, m, pal);
+    }
+    downscale_box(hi, canvas);
+    {
+        let p = Painter::new(canvas).ok_or("canvas painter 失败")?;
+        render(&p, m, snap, threshold, pal, anim);
+    }
+    let n = (canvas.w as usize) * (canvas.h as usize) * 4;
+    let bits = unsafe { std::slice::from_raw_parts(canvas.bits, n) };
+    save_png(bits, canvas.w, canvas.h, path)
 }
 
 /// 背景层：圆角渐变板 + 边框 + 顶部高光带。只在超采样画布上绘制。
